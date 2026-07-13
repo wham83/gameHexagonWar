@@ -1,0 +1,208 @@
+import Phaser from "phaser";
+import { emitGameEvent } from "../../game/events";
+import type { Region } from "./types";
+
+const resourceColors: Record<string, number> = {
+  gold: 0xe0b84c,
+  iron: 0xb87345,
+  stone: 0x91a1ad,
+  food: 0x6bbf72,
+  crystal: 0x8f75ff,
+};
+
+const terrainTints: Record<string, number> = {
+  plain: 0x273a24,
+  ridge: 0x3b3f45,
+  forest: 0x183421,
+  cavern: 0x252333,
+  ruins: 0x44351f,
+};
+
+const tileAssets: Record<string, string> = {
+  forest: "/world-tiles/tile-forest.png",
+  water: "/world-tiles/tile-water.png",
+  mountain: "/world-tiles/tile-mountain.png",
+  rock: "/world-tiles/tile-rock.png",
+  tealCrystal: "/world-tiles/tile-teal-crystal.png",
+  goldCrystal: "/world-tiles/tile-gold-crystal.png",
+  purpleCrystal: "/world-tiles/tile-purple-crystal.png",
+  mine: "/world-tiles/tile-mine.png",
+  tower: "/world-tiles/tile-tower.png",
+  ruins: "/world-tiles/tile-ruins.png",
+};
+
+const tileTextureBounds = {
+  width: 142,
+  height: 124,
+  contentWidth: 135,
+  contentHeight: 117,
+  contentCenterX: 70,
+  contentCenterY: 61,
+};
+
+export class WorldScene extends Phaser.Scene {
+  private regions: Region[] = [];
+  private selectedId?: string;
+
+  constructor(regions?: Region[], selectedId?: string) {
+    super("WorldScene");
+    this.regions = regions ?? [];
+    this.selectedId = selectedId;
+  }
+
+  init(data: { regions?: Region[]; selectedId?: string }) {
+    if (data.regions) this.regions = data.regions;
+    if (data.selectedId) this.selectedId = data.selectedId;
+  }
+
+  preload() {
+    Object.entries(tileAssets).forEach(([key, path]) => {
+      if (!this.textures.exists(key)) {
+        this.load.image(key, path);
+      }
+    });
+  }
+
+  create() {
+    this.drawMap();
+  }
+
+  private drawMap() {
+    const { width, height } = this.scale;
+    this.add.rectangle(width / 2, height / 2, width, height, 0x081019);
+    const bg = this.add.graphics();
+    bg.fillGradientStyle(0x071017, 0x0d1822, 0x111d25, 0x05080d, 1);
+    bg.fillRect(0, 0, width, height);
+    for (let i = 0; i < 26; i += 1) {
+      bg.lineStyle(1, 0x2b3e4a, 0.24);
+      bg.strokeLineShape(new Phaser.Geom.Line((i * 83) % width, 86, ((i * 83) % width) - 260, height - 42));
+    }
+
+    this.add.text(24, 22, "World Territories", {
+      fontFamily: "Inter, Arial",
+      fontSize: "22px",
+      color: "#e8f1f5",
+      fontStyle: "700",
+    });
+
+    const columns = Math.max(1, ...this.regions.map((region) => region.x + 1));
+    const rows = Math.max(1, ...this.regions.map((region) => region.y + 1));
+    const mapAreaWidth = width - 96;
+    const mapAreaHeight = height - 132;
+    const radius = Math.min(
+      mapAreaWidth / (2 + 1.5 * (columns - 1)),
+      mapAreaHeight / (Math.sqrt(3) * (rows + 0.5)),
+      46,
+    );
+    const hexWidth = radius * 2;
+    const hexHeight = Math.sqrt(3) * radius;
+    const mapWidth = hexWidth + (columns - 1) * radius * 1.5;
+    const mapHeight = hexHeight * (rows + 0.5);
+    const originX = width / 2 - mapWidth / 2 + radius;
+    const originY = height / 2 - mapHeight / 2 + hexHeight / 2 + 8;
+
+    for (const region of this.regions) {
+      const x = originX + region.x * radius * 1.5;
+      const y = originY + region.y * hexHeight + (region.x % 2) * hexHeight * 0.5;
+      const color = resourceColors[region.mainResource] ?? 0x607080;
+      const terrainColor = terrainTints[region.terrain] ?? 0x1e2b34;
+      const owned = Boolean(region.ownership);
+      const selected = this.selectedId === region.id;
+      const tilePoints = this.hexPoints(radius * 0.98);
+      const tileKey = this.chooseTileTexture(region);
+
+      this.addAlignedTileImage(x, y, tileKey, radius * 0.98);
+
+      const shade = this.add.polygon(x, y, tilePoints, terrainColor, 0.08);
+      shade.setBlendMode(Phaser.BlendModes.MULTIPLY);
+
+      const hex = this.add.polygon(x, y, tilePoints, color, selected ? 0.12 : owned ? 0.04 : 0.001);
+      hex.setStrokeStyle(selected ? 4 : owned ? 2 : 1, selected ? 0xffd744 : owned ? 0xf0a832 : 0x35505d, selected ? 1 : owned ? 0.62 : 0.18);
+      hex.setInteractive(new Phaser.Geom.Polygon(tilePoints), Phaser.Geom.Polygon.Contains);
+      hex.on("pointerdown", () => emitGameEvent("region:selected", region));
+
+      if (selected || owned) {
+        const glow = this.add.polygon(x, y, this.scalePoints(tilePoints, selected ? 0.82 : 0.7), color, selected ? 0.2 : owned ? 0.09 : 0.05);
+        glow.setStrokeStyle(1, color, selected ? 0.75 : owned ? 0.52 : 0.34);
+      }
+
+      const showBadge =
+        selected ||
+        owned ||
+        (region.mainResource !== "food" && region.mainResource !== "stone" && (region.x + region.y) % 5 === 0);
+      if (!showBadge) continue;
+
+      const badge = this.add.container(x + radius * 0.42, y + radius * 0.48);
+      badge.add(this.add.circle(0, 0, radius * 0.22, 0x080d12, 0.88).setStrokeStyle(1, selected ? 0xffffff : color, 0.85));
+      badge.add(this.add.text(0, 0, String(Math.min(99, region.defensePower)), {
+        fontFamily: "Inter, Arial",
+        fontSize: `${Math.max(9, radius * 0.28)}px`,
+        color: "#f8fbff",
+      }).setOrigin(0.5));
+    }
+
+    this.add.rectangle(92, height - 42, 128, 36, 0x071017, 0.75).setStrokeStyle(1, 0x314653, 0.8);
+    this.add.text(46, height - 52, "HEX 24, 18", {
+      fontFamily: "Inter, Arial",
+      fontSize: "16px",
+      color: "#dbe8ed",
+    });
+    this.drawMapControls(width - 56, height - 206);
+  }
+
+  private hexPoints(radius: number) {
+    return Array.from({ length: 6 }, (_, index) => {
+      const angle = Phaser.Math.DegToRad(60 * index);
+      return new Phaser.Geom.Point(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    });
+  }
+
+  private addAlignedTileImage(x: number, y: number, tileKey: string, radius: number) {
+    const targetWidth = radius * 2;
+    const targetHeight = Math.sqrt(3) * radius;
+    const scale = Math.max(
+      targetWidth / tileTextureBounds.contentWidth,
+      targetHeight / tileTextureBounds.contentHeight,
+    );
+    const offsetX = (tileTextureBounds.width / 2 - tileTextureBounds.contentCenterX) * scale;
+    const offsetY = (tileTextureBounds.height / 2 - tileTextureBounds.contentCenterY) * scale;
+
+    this.add.image(x + offsetX, y + offsetY, tileKey).setScale(scale).setAlpha(0.98);
+  }
+
+  private scalePoints(points: Phaser.Geom.Point[], scale: number) {
+    return points.map((point) => new Phaser.Geom.Point(point.x * scale, point.y * scale));
+  }
+
+  private chooseTileTexture(region: Region) {
+    if (region.ownership) {
+      if (region.mainResource === "iron") return "mine";
+      return (region.x + region.y) % 3 === 0 ? "tower" : "ruins";
+    }
+
+    if ((region.x * 7 + region.y * 3) % 17 === 0) return "water";
+
+    if (region.mainResource === "crystal") {
+      return (region.x + region.y) % 2 === 0 ? "tealCrystal" : "purpleCrystal";
+    }
+
+    if (region.mainResource === "gold") return "goldCrystal";
+    if (region.terrain === "ridge") return "mountain";
+    if (region.terrain === "cavern") return "rock";
+    if (region.terrain === "ruins") return "ruins";
+    if (region.terrain === "forest" || region.mainResource === "food") return "forest";
+    return (region.x + region.y) % 4 === 0 ? "rock" : "forest";
+  }
+
+  private drawMapControls(x: number, y: number) {
+    ["X", "+", "-", "L"].forEach((label, index) => {
+      const cy = y + index * 48;
+      this.add.rectangle(x, cy, 40, 40, 0x0b1218, 0.86).setStrokeStyle(1, 0xa77a32, 0.65);
+      this.add.text(x, cy, label, {
+        fontFamily: "Inter, Arial",
+        fontSize: "22px",
+        color: "#e6d2a8",
+      }).setOrigin(0.5);
+    });
+  }
+}

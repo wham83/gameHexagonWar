@@ -1,0 +1,143 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  nickname  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  resources                 UserResource?
+  buildings                 UserBuilding[]
+  researches                UserResearch[]
+  workers                   MineWorker[]
+  regionOwnerships          RegionOwnership[]
+  commands                  GameCommand[]
+  battleReportsAsAttacker   BattleReport[] @relation("BattleAttacker")
+  battleReportsAsDefender   BattleReport[] @relation("BattleDefender")
+}
+
+model UserResource {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id])
+
+  gold      Int      @default(0)
+  iron      Int      @default(0)
+  stone     Int      @default(0)
+  food      Int      @default(0)
+  crystal   Int      @default(0)
+
+  lastCalculatedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model UserBuilding {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+
+  type      String
+  level     Int      @default(1)
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, type])
+}
+
+model UserResearch {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+
+  type      String
+  level     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, type])
+}
+
+model MineWorker {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id])
+
+  name             String
+  level            Int      @default(1)
+  grade            String   @default("COMMON")
+  miningPower      Int      @default(1)
+  assignedResource String   @default("iron")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Region {
+  id        String   @id @default(cuid())
+  name      String
+  x         Int
+  y         Int
+  terrain   String
+  mainResource String
+  baseProductionModifier Float @default(1.0)
+  defensePower Int @default(10)
+  tradeModifier Float @default(1.0)
+
+  ownership RegionOwnership?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([x, y])
+}
+
+model RegionOwnership {
+  id        String   @id @default(cuid())
+  regionId  String   @unique
+  region    Region   @relation(fields: [regionId], references: [id])
+
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+
+  claimedAt DateTime @default(now())
+  defenseLevel Int @default(1)
+}
+
+model GameCommand {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+
+  type      String
+  status    String   @default("RUNNING")
+  payloadJson Json
+  error     String?
+
+  startedAt DateTime @default(now())
+  finishesAt DateTime
+  completedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, finishesAt])
+}
+
+model BattleReport {
+  id        String   @id @default(cuid())
+
+  attackerId String
+  attacker   User @relation("BattleAttacker", fields: [attackerId], references: [id])
+
+  defenderId String?
+  defender   User? @relation("BattleDefender", fields: [defenderId], references: [id])
+
+  regionId   String
+  result     String
+  payloadJson Json
+
+  createdAt DateTime @default(now())
+}

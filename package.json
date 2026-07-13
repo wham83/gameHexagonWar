@@ -1,0 +1,29 @@
+{
+  "name": "hexagon-war",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,green \"npm --workspace api run dev\" \"npm --workspace web run dev\"",
+    "dev:api": "npm --workspace api run dev",
+    "dev:web": "npm --workspace web run dev --",
+    "build": "npm --workspace api run build && npm --workspace web run build",
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "db:generate": "prisma generate --schema prisma/schema.prisma",
+    "db:push": "prisma db push --schema prisma/schema.prisma",
+    "db:seed": "tsx prisma/seed.ts",
+    "worker": "npm --workspace api run worker"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.11.1"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "prisma": "^6.11.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3"
+  }
+}
