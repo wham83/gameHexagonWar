@@ -8,9 +8,16 @@ export type Region = {
   baseProductionModifier: number;
   defensePower: number;
   tradeModifier: number;
+  isMine?: boolean;
   ownership?: {
     userId: string;
     defenseLevel: number;
+    specialization?: string | null;
+    specializationLevel?: number;
+    autoHaulEnabled?: boolean;
+    garrisonInfantry?: number;
+    garrisonCavalry?: number;
+    garrisonSiege?: number;
     user?: { nickname: string };
   } | null;
 };

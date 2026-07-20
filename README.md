@@ -10,6 +10,8 @@ Phaser + React 기반 비동기 자원/영토 전략 게임 MVP입니다. React�
 
 ## Setup
 
+Requires Node.js 18 or newer. The web workspace is pinned to Vite 6 for Node 18 compatibility.
+
 ```bash
 npm install
 copy .env.example .env
@@ -44,10 +46,33 @@ npm run worker
 - Building upgrade command queue
 - Region claim, attack, and trade command processing
 - Battle reports
+- Email/password registration and HttpOnly server-side sessions
+- Installable PWA manifest, icons, and offline shell
+- Configurable combat deployments and trade caravan quotes
+- Persistent army availability, terrain-adjusted combat, travel time, and battle casualties
+- Sector cargo capacity, player-to-player market orders, and direct delivery to owned territory
+- Barracks training orders that consume resources and add units after server-side completion
+- Territory production that accumulates inside sector storage, with logistics research increasing capacity
+- Research, defense reinforcement, NPC frontier scenarios, market history, and optional game action sounds
+- One permanent sector specialization: extractor, military foundry, trade hub, or frontier fortress
+- Production world and mine background artwork
+- Animated transparent miner sprites and lazy-loaded Phaser scenes
+- Cohesive production hex tile atlas with matching point-top world geometry
+- In-app PWA install and update notifications
 
 ## Next TODO
 
-- Decide whether mobile packaging should be PWA first or Capacitor first.
-- Add auth/session model after the test-user phase.
-- Replace placeholder/cropped Phaser assets with production sprite assets.
-- Add mobile PWA polish and offline shell.
+- Verify PWA installation and offline launch on physical mobile devices.
+- Add password recovery, auth abuse protection, and device/session management.
+- Add persistent armies/casualties and a player-to-player trade market.
+
+## Local account
+
+After `npm run db:seed`, sign in with:
+
+```text
+commander@hexagon.local
+command123
+```
+
+The web client uses an HttpOnly session cookie. `WEB_ORIGIN` must match the browser origin when the API and web app are hosted separately.

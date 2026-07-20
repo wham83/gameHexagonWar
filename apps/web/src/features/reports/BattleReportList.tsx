@@ -9,6 +9,12 @@ type BattleReport = {
   createdAt: string;
 };
 
+function formatArmy(value: unknown) {
+  if (!value || typeof value !== "object") return "—";
+  const army = value as Record<string, unknown>;
+  return `${army.infantry ?? 0} infantry · ${army.cavalry ?? 0} cavalry · ${army.siege ?? 0} siege`;
+}
+
 export function BattleReportList() {
   const [reports, setReports] = useState<BattleReport[]>([]);
 
@@ -26,9 +32,12 @@ export function BattleReportList() {
         {reports.map((report) => (
           <article className="command-row" key={report.id}>
             <div>
-              <strong>{report.result}</strong>
-              <span>Region {report.regionId}</span>
+              <strong>{report.result === "ATTACKER_WIN" ? "Victory" : "Defeat"}</strong>
+              <span>Attack {String(report.payloadJson.attackPower ?? "—")} vs defense {String(report.payloadJson.defensePower ?? "—")}</span>
+              <small>Deployed: {formatArmy(report.payloadJson.deployed)} · Losses: {formatArmy(report.payloadJson.casualties)}</small>
+              <small>{String(report.payloadJson.terrain ?? "unknown")} terrain · {String(report.payloadJson.distance ?? "—")} hexes travelled · enemy garrison {String(report.payloadJson.garrisonPower ?? 0)}</small>
             </div>
+            <em className={report.result === "ATTACKER_WIN" ? "completed" : "failed"}>{report.result === "ATTACKER_WIN" ? "CAPTURED" : "HELD"}</em>
             <time>{new Date(report.createdAt).toLocaleString()}</time>
           </article>
         ))}

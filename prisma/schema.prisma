@@ -9,6 +9,8 @@ datasource db {
 
 model User {
   id        String   @id @default(cuid())
+  email     String?  @unique
+  passwordHash String?
   nickname  String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -21,6 +23,34 @@ model User {
   commands                  GameCommand[]
   battleReportsAsAttacker   BattleReport[] @relation("BattleAttacker")
   battleReportsAsDefender   BattleReport[] @relation("BattleDefender")
+  sessions                  Session[]
+  army                      UserArmy?
+  marketOrders              MarketOrder[] @relation("MarketSeller")
+  marketPurchases           MarketTrade[] @relation("MarketBuyer")
+  scoutReports              ScoutReport[]
+}
+
+model UserArmy {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  infantry  Int      @default(0)
+  cavalry   Int      @default(0)
+  siege     Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model UserResource {
@@ -89,6 +119,10 @@ model Region {
   tradeModifier Float @default(1.0)
 
   ownership RegionOwnership?
+  storage   RegionStorage?
+  marketOrders MarketOrder[]
+  marketDeliveries MarketTrade[] @relation("MarketDelivery")
+  scoutReports ScoutReport[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -105,6 +139,65 @@ model RegionOwnership {
 
   claimedAt DateTime @default(now())
   defenseLevel Int @default(1)
+  specialization String?
+  specializationLevel Int @default(0)
+  autoHaulEnabled Boolean @default(false)
+  garrisonInfantry Int @default(0)
+  garrisonCavalry Int @default(0)
+  garrisonSiege Int @default(0)
+}
+
+model RegionStorage {
+  id        String   @id @default(cuid())
+  regionId  String   @unique
+  region    Region   @relation(fields: [regionId], references: [id], onDelete: Cascade)
+
+  gold      Int      @default(0)
+  iron      Int      @default(0)
+  stone     Int      @default(0)
+  food      Int      @default(0)
+  crystal   Int      @default(0)
+  productionCarry Json @default("{}")
+  updatedAt DateTime @updatedAt
+}
+
+model MarketOrder {
+  id              String   @id @default(cuid())
+  sellerId        String
+  seller          User     @relation("MarketSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+  originRegionId  String
+  originRegion    Region   @relation(fields: [originRegionId], references: [id], onDelete: Cascade)
+
+  resource        String
+  unitPriceGold   Int
+  amountTotal     Int
+  amountRemaining Int
+  status          String   @default("OPEN")
+  expiresAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  trades          MarketTrade[]
+
+  @@index([status, resource, createdAt])
+  @@index([sellerId, status])
+}
+
+model MarketTrade {
+  id               String      @id @default(cuid())
+  orderId          String
+  order            MarketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  buyerId          String
+  buyer            User        @relation("MarketBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  deliveryRegionId String
+  deliveryRegion   Region      @relation("MarketDelivery", fields: [deliveryRegionId], references: [id], onDelete: Cascade)
+
+  amount           Int
+  unitPriceGold    Int
+  totalGold        Int
+  createdAt        DateTime    @default(now())
+
+  @@index([buyerId, createdAt])
 }
 
 model GameCommand {
@@ -124,6 +217,21 @@ model GameCommand {
   updatedAt DateTime @updatedAt
 
   @@index([status, finishesAt])
+}
+
+model ScoutReport {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  regionId      String
+  region        Region   @relation(fields: [regionId], references: [id], onDelete: Cascade)
+  defensePower  Int
+  garrisonPower Int
+  terrain       String
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([userId, regionId, expiresAt])
 }
 
 model BattleReport {

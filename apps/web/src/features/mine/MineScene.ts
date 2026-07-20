@@ -35,6 +35,14 @@ export class MineScene extends Phaser.Scene {
     if (data.state) this.state = data.state;
   }
 
+  preload() {
+    if (!this.textures.exists("mine-background-v1")) this.load.image("mine-background-v1", "/game-assets/mine-background-v1.png");
+    for (const pose of ["idle", "walk", "raise", "impact"]) {
+      const key = `miner-${pose}-v1`;
+      if (!this.textures.exists(key)) this.load.image(key, `/game-assets/sprites/${key}.png`);
+    }
+  }
+
   create() {
     this.drawBackground();
     this.drawNodes();
@@ -43,9 +51,12 @@ export class MineScene extends Phaser.Scene {
 
   private drawBackground() {
     const { width, height } = this.scale;
+    const backdrop = this.add.image(width / 2, height / 2, "mine-background-v1");
+    backdrop.setScale(Math.max(width / backdrop.width, height / backdrop.height)).setAlpha(0.86);
     const bg = this.add.graphics();
     bg.fillGradientStyle(0x071017, 0x0c1822, 0x122231, 0x09131b, 1);
     bg.fillRect(0, 0, width, height);
+    bg.setAlpha(0.3);
 
     for (let i = 0; i < 18; i += 1) {
       const x = (i * 97) % width;
@@ -113,18 +124,32 @@ export class MineScene extends Phaser.Scene {
       const start = starts[index % starts.length];
       const target = this.state.nodes.find((node) => node.resource === worker.assignedResource) ?? this.state.nodes[index % this.state.nodes.length];
       const body = this.add.container(start.x, start.y);
-      const shadow = this.add.ellipse(0, 22, 48, 16, 0x000000, 0.35);
-      const pick = this.add.rectangle(16, -18, 4, 30, 0xe7f0f4).setRotation(0.8);
-      const torso = this.add.circle(0, 0, 18, 0x35d0ba);
-      const helmet = this.add.circle(0, -18, 12, 0xf2c94c);
-      const label = this.add.text(-26, 28, worker.name, { fontFamily: "Inter, Arial", fontSize: "12px", color: "#eff8fb" });
-      body.add([shadow, pick, torso, helmet, label]);
+      const shadow = this.add.ellipse(0, 5, 72, 22, 0x000000, 0.42);
+      const miner = this.add.sprite(0, 7, "miner-idle-v1").setOrigin(0.5, 1).setScale(0.135);
+      if (index === 1) miner.setTint(0xd7e7ef);
+      if (index === 2) miner.setTint(0xe4d7ff);
+      const label = this.add.text(0, 14, worker.name, { fontFamily: "Inter, Arial", fontSize: "12px", color: "#eff8fb", backgroundColor: "#071017cc", padding: { x: 5, y: 2 } }).setOrigin(0.5, 0);
+      body.add([shadow, miner, label]);
+
+      const animationKey = `miner-cycle-${index}`;
+      this.anims.create({
+        key: animationKey,
+        frames: [
+          { key: "miner-walk-v1", duration: 420 },
+          { key: "miner-raise-v1", duration: 180 },
+          { key: "miner-impact-v1", duration: 240 },
+          { key: "miner-idle-v1", duration: 300 },
+        ],
+        repeat: -1,
+        repeatDelay: 260 + index * 90,
+      });
+      miner.play(animationKey);
 
       this.tweens.add({
         targets: body,
         x: target.x - 58 - index * 10,
         y: target.y + 24 + index * 8,
-        duration: 1600 + index * 280,
+        duration: 2200 + index * 280,
         yoyo: true,
         repeat: -1,
         ease: "Sine.inOut",

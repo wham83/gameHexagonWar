@@ -8,6 +8,8 @@ type ResourceState = {
   stone: number;
   food: number;
   crystal: number;
+  reserves: Record<string, number>;
+  stored: Record<string, number>;
   productionPerHour: Record<string, number>;
 };
 
@@ -20,14 +22,23 @@ const resourceSymbols: Record<(typeof resourceLabels)[number], string> = {
   crystal: "C",
 };
 
-export function ResourceBar() {
+function formatLiveResource(value: number) {
+  if (!Number.isFinite(value)) return "0";
+  return Math.abs(value % 1) < 0.01 ? formatNumber(value) : new Intl.NumberFormat("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(value);
+}
+
+export function ResourceBar({ nickname, onLogout }: { nickname: string; onLogout: () => void }) {
   const [resources, setResources] = useState<ResourceState | null>(null);
 
   useEffect(() => {
     const load = () => apiGet<ResourceState>("/api/resources").then(setResources).catch(() => undefined);
     load();
     const id = window.setInterval(load, 15_000);
-    return () => window.clearInterval(id);
+    window.addEventListener("game:resources-changed", load);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("game:resources-changed", load);
+    };
   }, []);
 
   return (
@@ -42,8 +53,8 @@ export function ResourceBar() {
       <div className="commander-card">
         <span className="crest">CL</span>
         <div>
-          <strong>Command Lord</strong>
-          <small>Level 24</small>
+          <strong>{nickname}</strong>
+          <small>Active commander</small>
           <i><b style={{ width: "62%" }} /></i>
         </div>
       </div>
@@ -51,14 +62,14 @@ export function ResourceBar() {
         {resourceLabels.map((resource) => (
           <div className="resource-pill" key={resource}>
             <span><i>{resourceSymbols[resource]}</i>{resource}</span>
-            <strong>{formatNumber(resources?.[resource] ?? 0)}</strong>
-            <small>+{formatNumber(resources?.productionPerHour?.[resource] ?? 0)}/h</small>
+            <strong>{formatLiveResource(resources?.[resource] ?? 0)}</strong>
+            <small>+{formatNumber(resources?.productionPerHour?.[resource] ?? 0)}/h · reserve {formatNumber(resources?.reserves?.[resource] ?? 0)}</small>
           </div>
         ))}
       </div>
       <div className="top-actions">
         <button aria-label="Notifications">3</button>
-        <button aria-label="Settings">S</button>
+        <button aria-label="Log out" onClick={onLogout}>↪</button>
       </div>
     </header>
   );

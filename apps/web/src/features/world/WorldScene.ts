@@ -19,25 +19,16 @@ const terrainTints: Record<string, number> = {
 };
 
 const tileAssets: Record<string, string> = {
-  forest: "/world-tiles/tile-forest.png",
-  water: "/world-tiles/tile-water.png",
-  mountain: "/world-tiles/tile-mountain.png",
-  rock: "/world-tiles/tile-rock.png",
-  tealCrystal: "/world-tiles/tile-teal-crystal.png",
-  goldCrystal: "/world-tiles/tile-gold-crystal.png",
-  purpleCrystal: "/world-tiles/tile-purple-crystal.png",
-  mine: "/world-tiles/tile-mine.png",
-  tower: "/world-tiles/tile-tower.png",
-  ruins: "/world-tiles/tile-ruins.png",
-};
-
-const tileTextureBounds = {
-  width: 142,
-  height: 124,
-  contentWidth: 135,
-  contentHeight: 117,
-  contentCenterX: 70,
-  contentCenterY: 61,
+  forest: "/world-tiles-v2/tile-forest-v2.png",
+  water: "/world-tiles-v2/tile-water-v2.png",
+  mountain: "/world-tiles-v2/tile-mountain-v2.png",
+  rock: "/world-tiles-v2/tile-rock-v2.png",
+  tealCrystal: "/world-tiles-v2/tile-teal-crystal-v2.png",
+  goldCrystal: "/world-tiles-v2/tile-gold-crystal-v2.png",
+  purpleCrystal: "/world-tiles-v2/tile-purple-crystal-v2.png",
+  mine: "/world-tiles-v2/tile-mine-v2.png",
+  tower: "/world-tiles-v2/tile-tower-v2.png",
+  ruins: "/world-tiles-v2/tile-ruins-v2.png",
 };
 
 export class WorldScene extends Phaser.Scene {
@@ -56,6 +47,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   preload() {
+    if (!this.textures.exists("world-background-v1")) this.load.image("world-background-v1", "/game-assets/world-background-v1.png");
     Object.entries(tileAssets).forEach(([key, path]) => {
       if (!this.textures.exists(key)) {
         this.load.image(key, path);
@@ -70,9 +62,12 @@ export class WorldScene extends Phaser.Scene {
   private drawMap() {
     const { width, height } = this.scale;
     this.add.rectangle(width / 2, height / 2, width, height, 0x081019);
+    const backdrop = this.add.image(width / 2, height / 2, "world-background-v1");
+    backdrop.setScale(Math.max(width / backdrop.width, height / backdrop.height)).setAlpha(0.38);
     const bg = this.add.graphics();
     bg.fillGradientStyle(0x071017, 0x0d1822, 0x111d25, 0x05080d, 1);
     bg.fillRect(0, 0, width, height);
+    bg.setAlpha(0.42);
     for (let i = 0; i < 26; i += 1) {
       bg.lineStyle(1, 0x2b3e4a, 0.24);
       bg.strokeLineShape(new Phaser.Geom.Line((i * 83) % width, 86, ((i * 83) % width) - 260, height - 42));
@@ -90,20 +85,20 @@ export class WorldScene extends Phaser.Scene {
     const mapAreaWidth = width - 96;
     const mapAreaHeight = height - 132;
     const radius = Math.min(
-      mapAreaWidth / (2 + 1.5 * (columns - 1)),
-      mapAreaHeight / (Math.sqrt(3) * (rows + 0.5)),
+      mapAreaWidth / (Math.sqrt(3) * (columns + 0.5)),
+      mapAreaHeight / (2 + 1.5 * (rows - 1)),
       46,
     );
-    const hexWidth = radius * 2;
-    const hexHeight = Math.sqrt(3) * radius;
-    const mapWidth = hexWidth + (columns - 1) * radius * 1.5;
-    const mapHeight = hexHeight * (rows + 0.5);
-    const originX = width / 2 - mapWidth / 2 + radius;
-    const originY = height / 2 - mapHeight / 2 + hexHeight / 2 + 8;
+    const hexWidth = Math.sqrt(3) * radius;
+    const hexHeight = radius * 2;
+    const mapWidth = hexWidth * (columns + 0.5);
+    const mapHeight = hexHeight + (rows - 1) * radius * 1.5;
+    const originX = width / 2 - mapWidth / 2 + hexWidth / 2;
+    const originY = height / 2 - mapHeight / 2 + radius + 8;
 
     for (const region of this.regions) {
-      const x = originX + region.x * radius * 1.5;
-      const y = originY + region.y * hexHeight + (region.x % 2) * hexHeight * 0.5;
+      const x = originX + region.x * hexWidth + (region.y % 2) * hexWidth * 0.5;
+      const y = originY + region.y * radius * 1.5;
       const color = resourceColors[region.mainResource] ?? 0x607080;
       const terrainColor = terrainTints[region.terrain] ?? 0x1e2b34;
       const owned = Boolean(region.ownership);
@@ -152,22 +147,13 @@ export class WorldScene extends Phaser.Scene {
 
   private hexPoints(radius: number) {
     return Array.from({ length: 6 }, (_, index) => {
-      const angle = Phaser.Math.DegToRad(60 * index);
+      const angle = Phaser.Math.DegToRad(-90 + 60 * index);
       return new Phaser.Geom.Point(Math.cos(angle) * radius, Math.sin(angle) * radius);
     });
   }
 
   private addAlignedTileImage(x: number, y: number, tileKey: string, radius: number) {
-    const targetWidth = radius * 2;
-    const targetHeight = Math.sqrt(3) * radius;
-    const scale = Math.max(
-      targetWidth / tileTextureBounds.contentWidth,
-      targetHeight / tileTextureBounds.contentHeight,
-    );
-    const offsetX = (tileTextureBounds.width / 2 - tileTextureBounds.contentCenterX) * scale;
-    const offsetY = (tileTextureBounds.height / 2 - tileTextureBounds.contentCenterY) * scale;
-
-    this.add.image(x + offsetX, y + offsetY, tileKey).setScale(scale).setAlpha(0.98);
+    this.add.image(x, y, tileKey).setDisplaySize(radius * 2.02, radius * 2.18).setAlpha(0.99);
   }
 
   private scalePoints(points: Phaser.Geom.Point[], scale: number) {

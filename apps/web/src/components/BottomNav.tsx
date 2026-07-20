@@ -1,9 +1,12 @@
-export type ViewKey = "mine" | "world" | "buildings" | "commands" | "reports";
+export type ViewKey = "mine" | "world" | "economy" | "buildings" | "research" | "market" | "commands" | "reports";
 
 const items: { key: ViewKey; label: string; symbol: string }[] = [
   { key: "mine", label: "Mine", symbol: "◆" },
   { key: "world", label: "World", symbol: "⬡" },
+  { key: "economy", label: "Economy", symbol: "◫" },
   { key: "buildings", label: "Buildings", symbol: "▰" },
+  { key: "research", label: "Research", symbol: "✦" },
+  { key: "market", label: "Market", symbol: "◈" },
   { key: "commands", label: "Commands", symbol: "⚔" },
   { key: "reports", label: "Reports", symbol: "▣" },
 ];

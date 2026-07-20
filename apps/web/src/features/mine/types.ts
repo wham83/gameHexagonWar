@@ -5,6 +5,8 @@ export type MineWorker = {
   grade: string;
   miningPower: number;
   assignedResource: string;
+  nextUpgradeCost?: Record<string, number>;
+  upgradeDurationSec?: number;
 };
 
 export type MineNode = {
@@ -17,4 +19,5 @@ export type MineNode = {
 export type MineState = {
   workers: MineWorker[];
   nodes: MineNode[];
+  productionPerHour?: Record<string, number>;
 };

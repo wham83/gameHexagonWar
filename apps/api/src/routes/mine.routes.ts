@@ -1,21 +1,24 @@
 import { Router } from "express";
-import { asyncRoute, getTestUserId } from "../lib/http.js";
-import { prisma } from "../lib/prisma.js";
+import { asyncRoute, getUserId } from "../lib/http.js";
+import { assignWorker, getMineState, upgradeWorker, workerAssignmentSchema } from "../services/mine.service.js";
 
 export const mineRouter = Router();
 
 mineRouter.get(
   "/state",
   asyncRoute(async (req, res) => {
-    const userId = await getTestUserId(req);
-    const workers = await prisma.mineWorker.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
-    res.json({
-      workers,
-      nodes: [
-        { id: "node_iron", resource: "iron", x: 610, y: 210 },
-        { id: "node_stone", resource: "stone", x: 720, y: 390 },
-        { id: "node_crystal", resource: "crystal", x: 500, y: 440 },
-      ],
-    });
+    const userId = await getUserId(req);
+    res.json(await getMineState(userId));
   }),
 );
+
+mineRouter.post("/workers/:workerId/assign", asyncRoute(async (req, res) => {
+  const userId = await getUserId(req);
+  const { resource } = workerAssignmentSchema.parse(req.body);
+  res.json(await assignWorker(userId, req.params.workerId, resource));
+}));
+
+mineRouter.post("/workers/:workerId/upgrade", asyncRoute(async (req, res) => {
+  const userId = await getUserId(req);
+  res.status(201).json(await upgradeWorker(userId, req.params.workerId));
+}));
