@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { asyncRoute, getUserId } from "../lib/http.js";
 import { prisma } from "../lib/prisma.js";
+import { CAMPAIGN_STAGES, claimCampaignReward, getCampaignState, type CampaignStage } from "../services/campaign.service.js";
 
 const commandTitles: Record<string, string> = {
   BUILDING_UPGRADE: "Infrastructure upgrade",
@@ -16,19 +17,13 @@ overviewRouter.get(
   "/",
   asyncRoute(async (req, res) => {
     const userId = await getUserId(req);
-    const [mine, ownedRegions, victories, commands] = await Promise.all([
-      prisma.userBuilding.findUnique({ where: { userId_type: { userId, type: "mine" } } }),
-      prisma.regionOwnership.count({ where: { userId } }),
-      prisma.battleReport.count({ where: { attackerId: userId, result: "ATTACKER_WIN" } }),
+    const [campaign, commands] = await Promise.all([
+      getCampaignState(userId),
       prisma.gameCommand.findMany({ where: { userId }, orderBy: { updatedAt: "desc" }, take: 4 }),
     ]);
 
     res.json({
-      objectives: [
-        { label: "Upgrade Mine to Lv. 3", progress: `${Math.min(mine?.level ?? 1, 3)} / 3`, tone: "teal" },
-        { label: "Claim three sectors", progress: `${Math.min(ownedRegions, 3)} / 3`, tone: "gold" },
-        { label: "Win first skirmish", progress: `${Math.min(victories, 1)} / 1`, tone: "violet" },
-      ],
+      objectives: campaign,
       feed: commands.map((command) => ({
         title: commandTitles[command.type] ?? command.type,
         detail: command.status === "RUNNING" ? "Order in progress" : command.status === "COMPLETED" ? "Order completed" : "Order failed",
@@ -36,5 +31,14 @@ overviewRouter.get(
         symbol: command.type === "ATTACK_REGION" ? "⚔" : command.type === "TRADE_SEND" ? "◈" : command.type === "TRAIN_UNITS" ? "B" : "◆",
       })),
     });
+  }),
+);
+
+overviewRouter.post(
+  "/campaign/:stage/claim",
+  asyncRoute(async (req, res) => {
+    const stage = req.params.stage as CampaignStage;
+    if (!CAMPAIGN_STAGES.includes(stage)) throw new Error("Unknown campaign stage");
+    res.json(await claimCampaignReward(await getUserId(req), stage));
   }),
 );

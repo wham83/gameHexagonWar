@@ -11,7 +11,7 @@ import { researchRouter } from "./routes/research.routes.js";
 import { reportRouter } from "./routes/report.routes.js";
 import { resourceRouter } from "./routes/resource.routes.js";
 import { worldRouter } from "./routes/world.routes.js";
-import { errorHandler } from "./lib/http.js";
+import { csrfProtection, errorHandler } from "./lib/http.js";
 import { processDueCommands } from "./services/command.service.js";
 import { settleActiveUsers } from "./services/production.service.js";
 
@@ -22,8 +22,10 @@ const allowedOrigins = process.env.NODE_ENV === "production"
   ? [webOrigin]
   : [...new Set([webOrigin, "http://localhost:5173", "http://127.0.0.1:5173"])];
 
+if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
 app.use(cors({ origin: allowedOrigins, credentials: true }));
-app.use(express.json());
+app.use(express.json({ limit: "64kb" }));
+app.use(csrfProtection);
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.use("/api/auth", authRouter);

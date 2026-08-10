@@ -11,6 +11,7 @@ type SectorCargo = {
   specialization?: string | null;
   specializationLevel?: number;
   autoHaulEnabled: boolean;
+  isSupplied: boolean;
   productionPerHour: number;
   capacity: number;
   used: number;
@@ -56,11 +57,18 @@ export function EconomyPanel() {
       <article><span>Storage load</span><strong>{formatNumber(totals.used)} / {formatNumber(totals.capacity)}</strong><small>{totals.capacity ? `${Math.round((totals.used / totals.capacity) * 100)}% utilized` : "—"}</small></article>
       <article><span>Stored cargo</span><strong>{formatNumber(Object.values(resources?.stored ?? {}).reduce((sum, value) => sum + value, 0))}</strong><small>Across all owned sectors</small></article>
     </div>
+    <section className="resource-doctrine">
+      <div><strong>Food</strong><small>Army and garrison rations</small></div>
+      <div><strong>Gold</strong><small>Wages, market fees, and contracts</small></div>
+      <div><strong>Iron</strong><small>Troop training and expansion claims</small></div>
+      <div><strong>Stone</strong><small>Defenses, storage, and fortifications</small></div>
+      <div><strong>Crystal</strong><small>Research and Quartermaster contracts</small></div>
+    </section>
     <div className="sector-economy-list">
       {sectors.map((sector) => {
         const fill = sector.capacity ? Math.min(100, (sector.used / sector.capacity) * 100) : 0;
         return <article className={`sector-economy-card ${fill >= 80 ? "near-full" : ""}`} key={sector.regionId}>
-          <div className="sector-economy-heading"><div><span className={`resource-gem ${sector.mainResource}`} /><div><strong>{sector.regionName}</strong><small>{sector.mainResource} · +{formatNumber(sector.productionPerHour)}/h · defense {sector.defenseLevel}</small></div></div><em>{sector.specialization ? `${sector.specialization} Lv.${sector.specializationLevel}` : "General"}</em></div>
+          <div className="sector-economy-heading"><div><span className={`resource-gem ${sector.mainResource}`} /><div><strong>{sector.regionName}</strong><small>{sector.mainResource} · +{formatNumber(sector.productionPerHour)}/h · defense {sector.defenseLevel} · {sector.isSupplied ? "supplied" : "supply cut"}</small></div></div><em>{sector.specialization ? `${sector.specialization} Lv.${sector.specializationLevel}` : "General"}</em></div>
           <div className="storage-meter"><div><span>Storage load</span><strong>{formatNumber(sector.used)} / {formatNumber(sector.capacity)}</strong></div><i><b style={{ width: `${fill}%` }} /></i></div>
           <div className="sector-economy-footer"><small>{fill >= 80 ? "Near capacity: enable a supply route or move cargo." : `${Math.round(100 - fill)}% free storage remains.`}</small><button className={sector.autoHaulEnabled ? "secondary" : ""} disabled={busyRegionId === sector.regionId} onClick={() => toggleAutoHaul(sector)}>{sector.autoHaulEnabled ? "Pause auto-haul" : "Enable auto-haul"}</button></div>
         </article>;

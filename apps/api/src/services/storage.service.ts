@@ -2,6 +2,8 @@ import type { RegionStorage } from "@prisma/client";
 import { BASE_PRODUCTION_PER_HOUR, EMPTY_RESOURCES, RESOURCE_TYPES, type ResourceBag, type ResourceType } from "../domain/balance.js";
 import { prisma } from "../lib/prisma.js";
 import { settleUserResources } from "./production.service.js";
+import { getSuppliedRegionIds } from "./supply.service.js";
+import { traitPower } from "./workerTrait.service.js";
 
 export function storageBag(storage: Pick<RegionStorage, ResourceType>): ResourceBag {
   return {
@@ -26,7 +28,7 @@ export function serializeStorage(storage: Pick<RegionStorage, ResourceType>, cap
 }
 
 export async function listOwnedRegionStorage(userId: string) {
-  const [ownerships, research, buildings, workers] = await Promise.all([
+  const [ownerships, research, buildings, workers, supplied] = await Promise.all([
     prisma.regionOwnership.findMany({
     where: { userId },
     include: { region: { include: { storage: true } } },
@@ -35,13 +37,14 @@ export async function listOwnedRegionStorage(userId: string) {
     prisma.userResearch.findMany({ where: { userId, type: { in: ["logistics", "metallurgy"] } } }),
     prisma.userBuilding.findMany({ where: { userId, type: { in: ["mine", "warehouse"] } } }),
     prisma.mineWorker.findMany({ where: { userId } }),
+    getSuppliedRegionIds(userId),
   ]);
   const logisticsLevel = research.find((row) => row.type === "logistics")?.level ?? 0;
   const metallurgyLevel = research.find((row) => row.type === "metallurgy")?.level ?? 0;
   const warehouseLevel = buildings.find((building) => building.type === "warehouse")?.level ?? 1;
   const mineLevel = buildings.find((building) => building.type === "mine")?.level ?? 1;
   const workerPower = RESOURCE_TYPES.reduce((total, resource) => {
-    total[resource] = workers.filter((worker) => worker.assignedResource === resource).reduce((sum, worker) => sum + worker.miningPower * worker.level, 0);
+    total[resource] = workers.filter((worker) => worker.assignedResource === resource).reduce((sum, worker) => sum + traitPower(worker, resource), 0);
     return total;
   }, { ...EMPTY_RESOURCES });
 
@@ -50,7 +53,7 @@ export async function listOwnedRegionStorage(userId: string) {
     const resource = ownership.region.mainResource as ResourceType;
     const workerBonus = RESOURCE_TYPES.includes(resource) ? Math.min(0.75, workerPower[resource] * 0.03) : 0;
     const extractorBonus = ownership.specialization === "extractor" ? ownership.specializationLevel * 0.5 : 0;
-    const productionPerHour = RESOURCE_TYPES.includes(resource)
+    const productionPerHour = supplied.has(ownership.regionId) && RESOURCE_TYPES.includes(resource)
       ? Math.round(BASE_PRODUCTION_PER_HOUR[resource] * ownership.region.baseProductionModifier * (1 + mineLevel * 0.15 + workerBonus + metallurgyLevel * 0.05 + extractorBonus))
       : 0;
     return {
@@ -61,6 +64,7 @@ export async function listOwnedRegionStorage(userId: string) {
       specialization: ownership.specialization,
       specializationLevel: ownership.specializationLevel,
       autoHaulEnabled: ownership.autoHaulEnabled,
+      isSupplied: supplied.has(ownership.regionId),
       productionPerHour,
       ...serializeStorage(storage, storageCapacity(ownership.defenseLevel, logisticsLevel, warehouseLevel)),
     };

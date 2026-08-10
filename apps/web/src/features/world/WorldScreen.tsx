@@ -18,9 +18,10 @@ const specializationOptions = [
   { type: "fortress", label: "Fortress", description: "+30 sector defense / level", baseCost: { stone: 180, iron: 120, food: 90 }, durationSec: 90 },
 ] as const;
 
-type Army = Record<(typeof unitTypes)[number], number>;
+type Army = Record<(typeof unitTypes)[number], number> & { morale?: number; upkeepPerHour?: { food: number; gold: number } };
 type Cargo = Record<(typeof tradeResources)[number], number> & { regionId: string; capacity: number; used: number };
-type Scenario = { regionId: string; title: string; owner: string; objective: string; reward: string };
+type TradeContract = { id: string; title: string; description: string; offeredResource: (typeof tradeResources)[number]; rewardResource: (typeof tradeResources)[number]; minAmount: number; returnRate: number };
+type Scenario = { regionId: string; title: string; owner: string; objective: string; reward: string; contracts: TradeContract[] };
 type ScoutReport = { defensePower: number; garrisonPower: number; terrain: string; expiresAt: string };
 
 function specializationQuote(option: typeof specializationOptions[number], nextLevel: number) {
@@ -37,6 +38,14 @@ function specializationEffect(type: string, level: number) {
   if (type === "tradeHub") return `+${level * 10}% caravan return`;
   if (type === "fortress") return `+${level * 30} sector defense`;
   return "No active effect";
+}
+
+function hexDistance(from: Pick<Region, "x" | "y">, to: Pick<Region, "x" | "y">) {
+  const fromQ = from.x - (from.y - (from.y & 1)) / 2;
+  const toQ = to.x - (to.y - (to.y & 1)) / 2;
+  const fromS = -fromQ - from.y;
+  const toS = -toQ - to.y;
+  return (Math.abs(fromQ - toQ) + Math.abs(from.y - to.y) + Math.abs(fromS - toS)) / 2;
 }
 
 function createFallbackRegions(): Region[] {
@@ -58,6 +67,7 @@ function createFallbackRegions(): Region[] {
       tradeModifier: 1 + ((x * y) % 4) * 0.05,
       ownership: owned ? { userId: "demo-user", defenseLevel: 2, user: { nickname: "Commander" } } : null,
       isMine: owned,
+      isSupplied: owned,
     };
   });
 }
@@ -128,14 +138,17 @@ export function WorldScreen() {
 
   const scene = useMemo(() => new WorldScene(regions, selected?.id), [regions, selected?.id]);
   const ownedRegions = regions.filter((region) => region.isMine);
+  const claimOrigin = selected ? ownedRegions.find((region) => region.isSupplied && hexDistance(region, selected) === 1) : undefined;
+  const isFoundingSector = ownedRegions.length === 0;
   const attackPower = army.infantry * 10 + army.cavalry * 20 + army.siege * 50;
   const ownGarrisonPower = (selected?.ownership?.garrisonInfantry ?? 0) * 10 + (selected?.ownership?.garrisonCavalry ?? 0) * 20 + (selected?.ownership?.garrisonSiege ?? 0) * 50;
   const estimatedDefense = (selected?.defensePower ?? 0) + (selected?.ownership?.defenseLevel ?? 0) * 20 + (selected?.isMine ? ownGarrisonPower : scoutReport?.garrisonPower ?? 0);
-  const quotedReturn = Math.floor(trade.amount * (selected?.tradeModifier ?? 1));
   const selectedCargo = cargo.find((item) => item.regionId === selected?.id);
   const nextDefenseLevel = (selected?.ownership?.defenseLevel ?? 0) + 1;
   const defenseCost = { stone: 80 * nextDefenseLevel, iron: 50 * nextDefenseLevel };
   const selectedScenario = scenarios.find((scenario) => scenario.regionId === selected?.id);
+  const selectedContract = selectedScenario?.contracts.find((contract) => contract.offeredResource === trade.resource);
+  const quotedReturn = selectedContract ? Math.floor(trade.amount * selectedContract.returnRate) : 0;
   const specialization = selected?.ownership?.specialization ?? null;
   const specializationLevel = selected?.ownership?.specializationLevel ?? 0;
   const fortressBonus = specialization === "fortress" ? specializationLevel * 30 : 0;
@@ -149,6 +162,11 @@ export function WorldScreen() {
   useEffect(() => {
     if (!trade.fromRegionId && ownedRegions[0]) setTrade((current) => ({ ...current, fromRegionId: ownedRegions[0].id }));
   }, [regions, trade.fromRegionId]);
+
+  useEffect(() => {
+    if (!selectedScenario?.contracts.length) return;
+    setTrade((current) => selectedScenario.contracts.some((contract) => contract.offeredResource === current.resource) ? current : { ...current, resource: selectedScenario.contracts[0].offeredResource });
+  }, [selectedScenario?.regionId]);
 
   async function runCommand<T>(action: () => Promise<T>, success: string) {
     setSubmitting(true);
@@ -184,7 +202,7 @@ export function WorldScreen() {
 
   async function sendTrade() {
     if (!selected) return;
-    await runCommand(() => apiPost("/api/commands/trade-send", { ...trade, toRegionId: selected.id }), `Caravan dispatched · projected return ${quotedReturn} ${trade.resource}`);
+    await runCommand(() => apiPost("/api/commands/trade-send", { ...trade, toRegionId: selected.id }), `Contract caravan dispatched · projected return ${quotedReturn} ${selectedContract?.rewardResource ?? "cargo"}`);
   }
 
   async function moveCargo(direction: "deposit" | "withdraw") {
@@ -266,7 +284,7 @@ export function WorldScreen() {
               </div>
               <span>{selected.mainResource} outpost</span>
             </div>
-            {selectedScenario && <div className="scenario-card"><strong>{selectedScenario.title}</strong><span>{selectedScenario.owner}</span><p>{selectedScenario.objective}</p><small>{selectedScenario.reward}</small></div>}
+            {selectedScenario && <div className="scenario-card"><strong>{selectedScenario.title}</strong><span>{selectedScenario.owner}</span><p>{selectedScenario.objective}</p><small>{selectedScenario.reward}</small>{selectedScenario.contracts.map((contract) => <em key={contract.id}>{contract.title}: {contract.minAmount}+ {contract.offeredResource} → ×{contract.returnRate} {contract.rewardResource}</em>)}</div>}
             <h2>Sector data</h2>
             <div className="stat-list">
               <div className="stat-row"><span>Primary resource</span><strong>{selected.mainResource}</strong></div>
@@ -274,6 +292,7 @@ export function WorldScreen() {
               <div className="stat-row"><span>Owner</span><strong>{selected.ownership?.user?.nickname ?? "Empty"}</strong></div>
               <div className="stat-row"><span>Production bonus</span><strong>+{Math.round((selected.baseProductionModifier - 1) * 100)}%</strong></div>
               <div className="stat-row"><span>Trade modifier</span><strong>×{selected.tradeModifier.toFixed(2)}</strong></div>
+              {selected.isMine && <div className="stat-row"><span>Supply line</span><strong className={selected.isSupplied ? "supply-online" : "supply-offline"}>{selected.isSupplied ? "Connected" : "Disconnected"}</strong></div>}
             </div>
             {selected.isMine && <section className="command-console">
               <strong>Sector cargo</strong>
@@ -288,7 +307,7 @@ export function WorldScreen() {
               <div><strong>Sector specialization</strong><small>One permanent development path per sector. Upgrade the chosen path to deepen its role.</small></div>
               {activeSpecialization ? <CommandProgress command={activeSpecialization} label={`Developing ${specializationOptions.find((option) => option.type === activeSpecialization.payloadJson.specialization)?.label ?? "specialization"} · level ${activeSpecialization.payloadJson.nextLevel ?? specializationLevel + 1}`} onComplete={() => { refresh(); refreshCargo(); refreshCommands(); }} /> : specialization ? <div className="specialization-current"><div><strong>{activeSpecializationOption?.label ?? specialization} · Lv. {specializationLevel}</strong><small>{specializationEffect(specialization, specializationLevel)} now · next: {Object.entries(activeSpecializationQuote?.cost ?? {}).map(([resource, amount]) => `${resource} ${amount}`).join(" · ")} · {activeSpecializationQuote?.durationSec}s</small></div><button disabled={submitting || Object.entries(activeSpecializationQuote?.cost ?? {}).some(([resource, amount]) => Number(selectedCargo?.[resource as (typeof tradeResources)[number]] ?? 0) < Number(amount))} onClick={() => developSpecialization(specialization as typeof specializationOptions[number]["type"])}>Upgrade specialization</button></div> : <div className="specialization-grid">{specializationOptions.map((option) => { const quote = specializationQuote(option, 1); const canAfford = Object.entries(quote.cost).every(([resource, amount]) => Number(selectedCargo?.[resource as (typeof tradeResources)[number]] ?? 0) >= Number(amount)); return <button key={option.type} disabled={submitting || !canAfford} onClick={() => developSpecialization(option.type)}><strong>{option.label}</strong><small>{option.description}</small><em>{Object.entries(quote.cost).map(([resource, amount]) => `${resource} ${amount}`).join(" · ")} · {quote.durationSec}s</em></button>; })}</div>}
             </section>}
-            {!selected.ownership && <div className="action-row"><button disabled={submitting} onClick={claim}>Claim sector</button><button className="secondary" onClick={refresh}>Refresh</button></div>}
+            {!selected.ownership && <div className="action-row"><button disabled={submitting || (!isFoundingSector && !claimOrigin)} onClick={claim}>{isFoundingSector ? "Establish command sector" : "Claim sector · 20 G / 50 I / 35 F"}</button><button className="secondary" onClick={refresh}>Refresh</button>{!isFoundingSector && !claimOrigin && <small className="panel-note">Claims must border one of your supplied sectors.</small>}</div>}
             {selected.ownership && !selected.isMine && <section className="scout-panel">{activeScout ? <CommandProgress command={activeScout} label="Scouts surveying the sector" onComplete={() => { refreshCommands(); apiGet<ScoutReport | null>(`/api/world/regions/${selected.id}/scout`).then(setScoutReport).catch(() => setScoutReport(null)); }} /> : scoutReport ? <div><strong>Scout report</strong><small>Defense {scoutReport.defensePower} · garrison +{scoutReport.garrisonPower} · {scoutReport.terrain} terrain</small><em>Intel expires {new Date(scoutReport.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</em></div> : <div><strong>Unknown garrison</strong><small>Dispatch scouts for 5 gold to reveal stationed troops for one hour.</small><button disabled={submitting} onClick={scout}>Scout sector</button></div>}</section>}
             {selected.ownership && (
               <section className="command-console">
@@ -299,7 +318,7 @@ export function WorldScreen() {
                 {commandMode === "combat" && !selected.isMine ? (
                   <>
                     <div className="power-preview"><span>Attack power<strong>{attackPower}</strong></span><i>vs</i><span>Est. defense<strong>{estimatedDefense + fortressBonus}</strong></span></div>
-                    <small className="panel-note">Only available troops can be deployed. Terrain changes the final combat result and distance changes the arrival time.</small>
+                    <small className="panel-note">Morale {availableArmy?.morale ?? "—"}% · upkeep {availableArmy?.upkeepPerHour ? `${availableArmy.upkeepPerHour.food.toFixed(1)} food / ${availableArmy.upkeepPerHour.gold.toFixed(1)} gold per hour` : "—"}. Infantry counters cavalry, cavalry counters siege, and siege counters infantry.</small>
                     <div className="unit-grid">
                       {unitTypes.map((unit) => <label key={unit}>{unit} <small>available {availableArmy?.[unit] ?? "—"}</small><input type="number" min="0" max={availableArmy?.[unit]} value={army[unit]} onChange={(event) => setArmy({ ...army, [unit]: Math.min(availableArmy?.[unit] ?? 0, Math.max(0, Number(event.target.value))) })} /></label>)}
                     </div>
@@ -309,9 +328,7 @@ export function WorldScreen() {
                   <>
                     <label>Departure<select value={trade.fromRegionId} onChange={(event) => setTrade({ ...trade, fromRegionId: event.target.value })}>{ownedRegions.map((region) => <option value={region.id} key={region.id}>{region.name}</option>)}</select></label>
                     <div className="trade-grid"><label>Resource<select value={trade.resource} onChange={(event) => setTrade({ ...trade, resource: event.target.value })}>{tradeResources.map((resource) => <option key={resource}>{resource}</option>)}</select></label><label>Amount<input type="number" min="1" value={trade.amount} onChange={(event) => setTrade({ ...trade, amount: Math.max(1, Number(event.target.value)) })} /></label></div>
-                    <div className="trade-quote"><span>Route modifier</span><strong>×{selected.tradeModifier.toFixed(2)}</strong><span>Projected return</span><strong>{quotedReturn} {trade.resource}</strong></div>
-                    <button disabled={submitting || !trade.fromRegionId || trade.fromRegionId === selected.id} onClick={sendTrade}>Dispatch caravan · 40s</button>
-                    {trade.fromRegionId === selected.id && <small>Select another destination or departure region.</small>}
+                    {selectedContract ? <><div className="trade-quote"><span>{selectedContract.title}</span><strong>{selectedContract.minAmount}+ {selectedContract.offeredResource}</strong><span>Projected return</span><strong>{quotedReturn} {selectedContract.rewardResource}</strong></div><button disabled={submitting || !trade.fromRegionId || trade.amount < selectedContract.minAmount} onClick={sendTrade}>Fulfill contract</button></> : <small className="panel-note">This destination has no contract for {trade.resource}. Select a listed contract resource.</small>}
                   </>
                 )}
               </section>

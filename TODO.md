@@ -59,8 +59,8 @@ None for the current milestone.
 - [x] Add hashed, expiring server-side sessions and HttpOnly cookie authentication.
 - [x] Add register, login, current-user, and logout endpoints and UI.
 - [x] Protect game APIs and remove the implicit first-seeded-user fallback.
-- [ ] Add password reset/email verification and session/device management.
-- [ ] Add auth rate limiting, audit events, and CSRF hardening before public launch.
+- [x] Add password reset/email verification and session/device management.
+- [x] Add auth rate limiting, audit events, and CSRF hardening before public launch.
 
 ### Combat and trade depth
 
@@ -85,3 +85,16 @@ None for the current milestone.
 - [x] Make warehouse levels raise every sector's real storage limit, and add an economy command dashboard.
 - [x] Add 24-hour market order expiry and a transparent 3% buyer broker fee.
 - [x] Add frontier scouting and sector garrisons to make territorial defense a player decision.
+
+### Frontier campaign and strategic depth
+
+- [x] Add an adjacent-sector claim rule, claim cost, and a visible supply network rooted at the command sector.
+- [x] Pause production and auto-haul in sectors disconnected from the command supply network.
+- [x] Add defender garrison casualties, victory loot, and richer battle reports.
+- [x] Surface the first five Frontier Campaign objectives in the command dashboard.
+- [x] Add a five-step Frontier Campaign: secure a route, establish supply, trade with the Quartermaster, scout the Warden, and capture the stronghold.
+- [x] Add resource maintenance and distinct resource sinks for food, gold, iron, stone, and crystal.
+- [x] Replace generic caravan yield with NPC contracts and regional demand.
+- [x] Add unit-counter combat rules and terrain-specific tactical effects.
+- [x] Add recruitable, trait-bearing mine workers.
+- [ ] Add seasonal/league and alliance systems after the PvE campaign loop is proven.

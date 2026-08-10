@@ -2,6 +2,9 @@ import type { UserBuilding, UserResource } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { BASE_PRODUCTION_PER_HOUR, EMPTY_RESOURCES, RESOURCE_TYPES, type ResourceBag } from "../domain/balance.js";
 import { storageCapacity, storageTotal } from "./storage.service.js";
+import { getSuppliedRegionIds } from "./supply.service.js";
+import { settleArmyUpkeep } from "./upkeep.service.js";
+import { traitPower } from "./workerTrait.service.js";
 
 function toBag(resource: UserResource): ResourceBag {
   return {
@@ -30,14 +33,16 @@ export async function calculateProductionPerHour(userId: string): Promise<Resour
   ]);
 
   const mine = buildings.find((building: UserBuilding) => building.type === "mine");
+  const supplied = await getSuppliedRegionIds(userId);
   const mineBonus = (mine?.level ?? 1) * 0.15;
   const metallurgyBonus = (research?.level ?? 0) * 0.05;
   const workerPowerByResource = RESOURCE_TYPES.reduce((totals, resource) => {
-    totals[resource] = workers.filter((worker) => worker.assignedResource === resource).reduce((sum, worker) => sum + worker.miningPower * worker.level, 0);
+    totals[resource] = workers.filter((worker) => worker.assignedResource === resource).reduce((sum, worker) => sum + traitPower(worker, resource), 0);
     return totals;
   }, { ...EMPTY_RESOURCES });
 
   return ownedRegions.reduce((total, ownership) => {
+    if (!supplied.has(ownership.regionId)) return total;
     const resource = ownership.region.mainResource as keyof ResourceBag;
     if (!RESOURCE_TYPES.includes(resource)) return total;
     const workerBonus = Math.min(0.75, workerPowerByResource[resource] * 0.03);
@@ -95,18 +100,20 @@ export async function settleUserResources(userId: string): Promise<UserResource 
     prisma.userResearch.findMany({ where: { userId } }),
   ]);
   const mine = buildings.find((building) => building.type === "mine");
+  const supplied = await getSuppliedRegionIds(userId);
   const warehouse = buildings.find((building) => building.type === "warehouse");
   const metallurgyLevel = research.find((row) => row.type === "metallurgy")?.level ?? 0;
   const logisticsLevel = research.find((row) => row.type === "logistics")?.level ?? 0;
   const mineBonus = (mine?.level ?? 1) * 0.15;
   const workerPowerByResource = RESOURCE_TYPES.reduce((totals, type) => {
-    totals[type] = workers.filter((worker) => worker.assignedResource === type).reduce((sum, worker) => sum + worker.miningPower * worker.level, 0);
+    totals[type] = workers.filter((worker) => worker.assignedResource === type).reduce((sum, worker) => sum + traitPower(worker, type), 0);
     return totals;
   }, { ...EMPTY_RESOURCES });
   const productionPerHour = { ...EMPTY_RESOURCES };
   const autoHauled = { ...EMPTY_RESOURCES };
 
   for (const ownership of ownerships) {
+    if (!supplied.has(ownership.regionId)) continue;
     const type = ownership.region.mainResource as keyof ResourceBag;
     if (!RESOURCE_TYPES.includes(type)) continue;
     const workerBonus = Math.min(0.75, workerPowerByResource[type] * 0.03);
@@ -146,6 +153,7 @@ export async function settleUserResources(userId: string): Promise<UserResource 
       ...Object.fromEntries(RESOURCE_TYPES.filter((type) => autoHauled[type] > 0).map((type) => [type, { increment: autoHauled[type] }])),
     },
   });
+  const upkeep = await settleArmyUpkeep(userId, now);
   const storages = await prisma.regionStorage.findMany({ where: { region: { ownership: { userId } } } });
   const stored = storages.reduce((total, storage) => {
     for (const type of RESOURCE_TYPES) total[type] += storage[type];
@@ -156,7 +164,7 @@ export async function settleUserResources(userId: string): Promise<UserResource 
     for (const type of RESOURCE_TYPES) total[type] += carry[type];
     return total;
   }, { ...EMPTY_RESOURCES });
-  return { ...updated, productionPerHour, stored, pending };
+  return { ...upkeep.resource, productionPerHour, stored, pending };
 }
 
 export function serializeResources(resource: UserResource & { productionPerHour: ResourceBag; stored: ResourceBag; pending: ResourceBag }) {

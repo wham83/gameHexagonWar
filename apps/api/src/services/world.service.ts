@@ -1,8 +1,12 @@
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { COMMAND_TYPES, SPECIALIZATION_DEFS, scaleCost, type SpecializationType } from "../domain/balance.js";
+import { COMMAND_TYPES, SPECIALIZATION_DEFS, scaleCost, type ResourceBag, type SpecializationType } from "../domain/balance.js";
 import { armyFromPayload, assertArmyAvailable, toArmyBag } from "./army.service.js";
 import { settleUserResources } from "./production.service.js";
+import { areAdjacent, hexDistance, suppliedRegionIds } from "./supply.service.js";
+import { contractForTrade, contractsForOwner } from "./tradeContract.service.js";
+
+const CLAIM_COST: Partial<ResourceBag> = { gold: 20, iron: 50, food: 35 };
 
 export const attackRegionSchema = z.object({
   regionId: z.string(),
@@ -37,20 +41,20 @@ const terrainCombatModifiers: Record<string, { attacker: number; defender: numbe
   mine: { attacker: 0.92, defender: 1.15 },
 };
 
-function hexDistance(from: { x: number; y: number }, to: { x: number; y: number }) {
-  const fromQ = from.x - (from.y - (from.y & 1)) / 2;
-  const toQ = to.x - (to.y - (to.y & 1)) / 2;
-  const fromS = -fromQ - from.y;
-  const toS = -toQ - to.y;
-  return (Math.abs(fromQ - toQ) + Math.abs(from.y - to.y) + Math.abs(fromS - toS)) / 2;
-}
-
 export async function listRegions(userId: string) {
-  const regions = await prisma.region.findMany({
-    include: { ownership: { include: { user: { select: { id: true, nickname: true } } } } },
-    orderBy: [{ y: "asc" }, { x: "asc" }],
-  });
-  return regions.map((region) => ({ ...region, isMine: region.ownership?.userId === userId }));
+  const [regions, ownerships] = await Promise.all([
+    prisma.region.findMany({
+      include: { ownership: { include: { user: { select: { id: true, nickname: true } } } } },
+      orderBy: [{ y: "asc" }, { x: "asc" }],
+    }),
+    prisma.regionOwnership.findMany({ where: { userId }, include: { region: { select: { x: true, y: true } } }, orderBy: { claimedAt: "asc" } }),
+  ]);
+  const supplied = suppliedRegionIds(ownerships);
+  return regions.map((region) => ({
+    ...region,
+    isMine: region.ownership?.userId === userId,
+    isSupplied: region.ownership?.userId === userId && supplied.has(region.id),
+  }));
 }
 
 export async function listFrontierScenarios(userId: string) {
@@ -65,21 +69,42 @@ export async function listFrontierScenarios(userId: string) {
     owner: ownership.user.nickname,
     objective: ownership.user.id === "merchant-user" ? "Trade with the Quartermaster or seize the lucrative route." : "Break the Warden's defense to secure a contested frontier sector.",
     reward: ownership.user.id === "merchant-user" ? "Market access and premium crystal routes" : `Capture bonus: +${Math.round((ownership.region.baseProductionModifier - 1) * 100)}% ${ownership.region.mainResource} production`,
+    contracts: contractsForOwner(ownership.user.id),
   }));
 }
 
 export async function claimRegion(userId: string, regionId: string) {
-  const region = await prisma.region.findUnique({ where: { id: regionId }, include: { ownership: true } });
+  await settleUserResources(userId);
+  const [region, ownerships, resources, activeClaim] = await Promise.all([
+    prisma.region.findUnique({ where: { id: regionId }, include: { ownership: true } }),
+    prisma.regionOwnership.findMany({ where: { userId }, include: { region: true }, orderBy: { claimedAt: "asc" } }),
+    prisma.userResource.findUnique({ where: { userId } }),
+    prisma.gameCommand.findFirst({ where: { type: COMMAND_TYPES.CLAIM_EMPTY_REGION, status: "RUNNING", payloadJson: { path: ["regionId"], equals: regionId } } }),
+  ]);
   if (!region) throw new Error("Region not found");
   if (region.ownership) throw new Error("Region is already owned");
+  if (activeClaim) throw new Error("Another commander is already claiming this sector");
+  const isFirstSector = ownerships.length === 0;
+  const supplied = suppliedRegionIds(ownerships);
+  const origin = ownerships.find((ownership) => supplied.has(ownership.regionId) && areAdjacent(ownership.region, region));
+  if (!isFirstSector && !origin) throw new Error("Claims must border a supplied sector");
+  if (!isFirstSector && (!resources || Object.entries(CLAIM_COST).some(([resource, amount]) => resources[resource as keyof ResourceBag] < (amount ?? 0)))) {
+    throw new Error("Claim requires 20 gold, 50 iron, and 35 food in command reserves");
+  }
 
-  return prisma.gameCommand.create({
-    data: {
-      userId,
-      type: COMMAND_TYPES.CLAIM_EMPTY_REGION,
-      payloadJson: { regionId },
-      finishesAt: new Date(Date.now() + 30_000),
-    },
+  return prisma.$transaction(async (tx) => {
+    if (!isFirstSector) await tx.userResource.update({
+      where: { userId },
+      data: { gold: { decrement: CLAIM_COST.gold }, iron: { decrement: CLAIM_COST.iron }, food: { decrement: CLAIM_COST.food } },
+    });
+    return tx.gameCommand.create({
+      data: {
+        userId,
+        type: COMMAND_TYPES.CLAIM_EMPTY_REGION,
+        payloadJson: { regionId, originRegionId: origin?.regionId, cost: isFirstSector ? {} : CLAIM_COST, establishesCommandSector: isFirstSector },
+        finishesAt: new Date(Date.now() + 30_000),
+      },
+    });
   });
 }
 
@@ -202,9 +227,10 @@ export async function attackRegion(userId: string, input: z.infer<typeof attackR
     if (ownedRegions.length === 0) throw new Error("Claim a sector before deploying an army");
     assertArmyAvailable(toArmyBag(army), deployed);
 
-    const origin = ownedRegions
-      .map((ownership) => ownership.region)
-      .sort((left, right) => hexDistance(left, region) - hexDistance(right, region))[0];
+    const supplied = suppliedRegionIds(ownedRegions);
+    const originOwnership = ownedRegions.find((ownership) => supplied.has(ownership.regionId) && areAdjacent(ownership.region, region));
+    if (!originOwnership) throw new Error("Attacks must deploy from a supplied neighboring sector");
+    const origin = originOwnership.region;
     const distance = hexDistance(origin, region);
     const travelSeconds = 15 + distance * 10;
     const modifiers = terrainCombatModifiers[region.terrain] ?? terrainCombatModifiers.plain;
@@ -222,7 +248,7 @@ export async function attackRegion(userId: string, input: z.infer<typeof attackR
       data: {
         userId,
         type: COMMAND_TYPES.ATTACK_REGION,
-        payloadJson: { ...payload, deployed, originRegionId: origin.id, originRegionName: origin.name, distance, travelSeconds, modifiers },
+        payloadJson: { ...payload, deployed, originRegionId: origin.id, originRegionName: origin.name, distance, travelSeconds, modifiers, attackerMorale: army.morale },
         finishesAt: new Date(Date.now() + travelSeconds * 1000),
       },
     });
@@ -235,13 +261,17 @@ export async function tradeSend(userId: string, input: z.infer<typeof tradeSendS
   if (payload.fromRegionId === payload.toRegionId) throw new Error("Choose two different regions");
   const [fromRegion, toRegion] = await Promise.all([
     prisma.region.findUnique({ where: { id: payload.fromRegionId }, include: { ownership: true, storage: true } }),
-    prisma.region.findUnique({ where: { id: payload.toRegionId } }),
+    prisma.region.findUnique({ where: { id: payload.toRegionId }, include: { ownership: true } }),
   ]);
   if (!fromRegion || !toRegion) throw new Error("Region not found");
   if (fromRegion.ownership?.userId !== userId) throw new Error("Trade must depart from your region");
+  const contract = contractForTrade(toRegion.ownership?.userId, payload.resource);
+  if (!contract) throw new Error("This destination has no contract for that resource");
+  if (payload.amount < contract.minAmount) throw new Error(`${contract.title} requires at least ${contract.minAmount} ${contract.offeredResource}`);
 
   const tradeHubBonus = fromRegion.ownership?.specialization === "tradeHub" ? (fromRegion.ownership.specializationLevel ?? 0) * 0.1 : 0;
-  const quotedReturn = Math.floor(payload.amount * toRegion.tradeModifier * (1 + tradeHubBonus));
+  const quotedReturn = Math.floor(payload.amount * contract.returnRate * (1 + tradeHubBonus));
+  const distance = hexDistance(fromRegion, toRegion);
   return prisma.$transaction(async (tx) => {
     const storage = fromRegion.storage ?? await tx.regionStorage.create({ data: { regionId: fromRegion.id } });
     if (storage[payload.resource] < payload.amount) throw new Error(`Not enough ${payload.resource} in departure sector storage`);
@@ -250,8 +280,8 @@ export async function tradeSend(userId: string, input: z.infer<typeof tradeSendS
       data: {
         userId,
         type: COMMAND_TYPES.TRADE_SEND,
-        payloadJson: { ...payload, quotedReturn },
-        finishesAt: new Date(Date.now() + 40_000),
+        payloadJson: { ...payload, contractId: contract.id, contractTitle: contract.title, rewardResource: contract.rewardResource, quotedReturn, distance },
+        finishesAt: new Date(Date.now() + (20 + distance * 8) * 1_000),
       },
     });
   });

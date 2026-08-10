@@ -27,7 +27,7 @@ function formatLiveResource(value: number) {
   return Math.abs(value % 1) < 0.01 ? formatNumber(value) : new Intl.NumberFormat("en", { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(value);
 }
 
-export function ResourceBar({ nickname, onLogout }: { nickname: string; onLogout: () => void }) {
+export function ResourceBar({ nickname, onLogout, onSecurity }: { nickname: string; onLogout: () => void; onSecurity: () => void }) {
   const [resources, setResources] = useState<ResourceState | null>(null);
 
   useEffect(() => {
@@ -68,7 +68,7 @@ export function ResourceBar({ nickname, onLogout }: { nickname: string; onLogout
         ))}
       </div>
       <div className="top-actions">
-        <button aria-label="Notifications">3</button>
+        <button aria-label="Account security" onClick={onSecurity}>⌁</button>
         <button aria-label="Log out" onClick={onLogout}>↪</button>
       </div>
     </header>

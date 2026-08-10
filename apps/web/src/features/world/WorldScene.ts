@@ -102,6 +102,7 @@ export class WorldScene extends Phaser.Scene {
       const color = resourceColors[region.mainResource] ?? 0x607080;
       const terrainColor = terrainTints[region.terrain] ?? 0x1e2b34;
       const owned = Boolean(region.ownership);
+      const supplied = region.isMine && region.isSupplied;
       const selected = this.selectedId === region.id;
       const tilePoints = this.hexPoints(radius * 0.98);
       const tileKey = this.chooseTileTexture(region);
@@ -112,7 +113,7 @@ export class WorldScene extends Phaser.Scene {
       shade.setBlendMode(Phaser.BlendModes.MULTIPLY);
 
       const hex = this.add.polygon(x, y, tilePoints, color, selected ? 0.12 : owned ? 0.04 : 0.001);
-      hex.setStrokeStyle(selected ? 4 : owned ? 2 : 1, selected ? 0xffd744 : owned ? 0xf0a832 : 0x35505d, selected ? 1 : owned ? 0.62 : 0.18);
+      hex.setStrokeStyle(selected ? 4 : owned ? 2 : 1, selected ? 0xffd744 : supplied ? 0xf0a832 : owned ? 0x6a7a82 : 0x35505d, selected ? 1 : supplied ? 0.62 : owned ? 0.45 : 0.18);
       hex.setInteractive(new Phaser.Geom.Polygon(tilePoints), Phaser.Geom.Polygon.Contains);
       hex.on("pointerdown", () => emitGameEvent("region:selected", region));
 
@@ -120,6 +121,8 @@ export class WorldScene extends Phaser.Scene {
         const glow = this.add.polygon(x, y, this.scalePoints(tilePoints, selected ? 0.82 : 0.7), color, selected ? 0.2 : owned ? 0.09 : 0.05);
         glow.setStrokeStyle(1, color, selected ? 0.75 : owned ? 0.52 : 0.34);
       }
+
+      if (owned && !supplied) this.add.text(x - radius * 0.48, y - radius * 0.55, "!", { fontFamily: "Inter, Arial", fontSize: `${Math.max(13, radius * 0.42)}px`, color: "#ffb36b", fontStyle: "700" });
 
       const showBadge =
         selected ||

@@ -15,6 +15,21 @@ export const UNIT_TRAINING_COSTS: Record<UnitType, Partial<ResourceBag>> = {
   siege: { iron: 45, stone: 30, food: 20 },
 };
 
+export const UNIT_UPKEEP_PER_HOUR: Record<UnitType, { food: number; gold: number }> = {
+  infantry: { food: 0.45, gold: 0.08 },
+  cavalry: { food: 0.9, gold: 0.16 },
+  siege: { food: 1.8, gold: 0.4 },
+};
+
+export function upkeepPerHour(fieldArmy: ArmyBag, garrison: ArmyBag = EMPTY_ARMY) {
+  return UNIT_TYPES.reduce((total, type) => {
+    const count = fieldArmy[type] + garrison[type];
+    total.food += count * UNIT_UPKEEP_PER_HOUR[type].food;
+    total.gold += count * UNIT_UPKEEP_PER_HOUR[type].gold;
+    return total;
+  }, { food: 0, gold: 0 });
+}
+
 export function trainingQuote(units: ArmyBag, barracksLevel: number, foundryLevel = 0) {
   const cost: ResourceBag = { gold: 0, iron: 0, stone: 0, food: 0, crystal: 0 };
   const workload = units.infantry + units.cavalry * 2 + units.siege * 4;
@@ -55,12 +70,20 @@ export function assertArmyAvailable(available: ArmyBag, requested: ArmyBag) {
 }
 
 export async function getArmy(userId: string) {
-  const army = await prisma.userArmy.upsert({
+  const [army, garrisons] = await Promise.all([
+    prisma.userArmy.upsert({
     where: { userId },
     update: {},
     create: { userId },
-  });
-  return toArmyBag(army);
+    }),
+    prisma.regionOwnership.findMany({ where: { userId }, select: { garrisonInfantry: true, garrisonCavalry: true, garrisonSiege: true } }),
+  ]);
+  const stationed = garrisons.reduce((total, garrison) => ({
+    infantry: total.infantry + garrison.garrisonInfantry,
+    cavalry: total.cavalry + garrison.garrisonCavalry,
+    siege: total.siege + garrison.garrisonSiege,
+  }), { ...EMPTY_ARMY });
+  return { ...toArmyBag(army), morale: army.morale, upkeepPerHour: upkeepPerHour(toArmyBag(army), stationed) };
 }
 
 export async function getTrainingInfo(userId: string) {

@@ -35,6 +35,13 @@ export class MineScene extends Phaser.Scene {
     if (data.state) this.state = data.state;
   }
 
+  updateState(state: MineState) {
+    this.state = state;
+    // Restart only the scene display; keep the surrounding Phaser canvas and
+    // application layout mounted so command feedback does not flash the page.
+    if (this.sys.isActive()) this.scene.restart({ state });
+  }
+
   preload() {
     if (!this.textures.exists("mine-background-v1")) this.load.image("mine-background-v1", "/game-assets/mine-background-v1.png");
     for (const pose of ["idle", "walk", "raise", "impact"]) {

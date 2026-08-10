@@ -21,7 +21,7 @@ const commandLabels: Record<string, string> = {
 function commandSummary(command: Command) {
   const payload = command.payloadJson;
   if (command.type === "ATTACK_REGION") return `${payload.infantry ?? 0} infantry · ${payload.cavalry ?? 0} cavalry · ${payload.siege ?? 0} siege`;
-  if (command.type === "TRADE_SEND") return `${payload.amount} ${payload.resource} → projected ${payload.quotedReturn}`;
+  if (command.type === "TRADE_SEND") return `${payload.contractTitle ?? "Caravan"}: ${payload.amount} ${payload.resource} → ${payload.quotedReturn} ${payload.rewardResource ?? "cargo"}`;
   if (command.type === "BUILDING_UPGRADE") return `${payload.buildingType} · level ${payload.nextLevel}`;
   if (command.type === "TRAIN_UNITS") {
     const units = payload.units as Record<string, unknown> | undefined;

@@ -47,6 +47,7 @@ npm run worker
 - Region claim, attack, and trade command processing
 - Battle reports
 - Email/password registration and HttpOnly server-side sessions
+- Password recovery and email verification links, device-session revocation, CSRF protection, rate limits, and account audit events
 - Installable PWA manifest, icons, and offline shell
 - Configurable combat deployments and trade caravan quotes
 - Persistent army availability, terrain-adjusted combat, travel time, and battle casualties
@@ -63,8 +64,10 @@ npm run worker
 ## Next TODO
 
 - Verify PWA installation and offline launch on physical mobile devices.
-- Add password recovery, auth abuse protection, and device/session management.
-- Add persistent armies/casualties and a player-to-player trade market.
+
+## Account email delivery
+
+Set `EMAIL_WEBHOOK_URL` in production to an HTTPS endpoint that accepts a JSON body containing `to`, `kind`, and `link`; use it to hand account emails to your mail provider. When it is unset in local development, the one-time link is written only to the API console, never returned by the API.
 
 ## Local account
 

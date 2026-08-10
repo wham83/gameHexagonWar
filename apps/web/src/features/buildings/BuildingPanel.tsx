@@ -13,14 +13,15 @@ type Building = {
   durationSec: number;
 };
 
-type Army = { infantry: number; cavalry: number; siege: number };
-type TrainingInfo = { barracksLevel: number; foundryLevel: number; perOrderLimit: number; unitCosts: Record<keyof Army, Record<string, number>> };
+type ArmyUnits = { infantry: number; cavalry: number; siege: number };
+type Army = ArmyUnits & { morale?: number; upkeepPerHour?: { food: number; gold: number } };
+type TrainingInfo = { barracksLevel: number; foundryLevel: number; perOrderLimit: number; unitCosts: Record<keyof ArmyUnits, Record<string, number>> };
 
 export function BuildingPanel() {
   const [buildings, setBuildings] = useState<Building[]>([]);
   const [message, setMessage] = useState("");
   const [army, setArmy] = useState<Army | null>(null);
-  const [recruits, setRecruits] = useState<Army>({ infantry: 5, cavalry: 0, siege: 0 });
+  const [recruits, setRecruits] = useState<ArmyUnits>({ infantry: 5, cavalry: 0, siege: 0 });
   const [trainingInfo, setTrainingInfo] = useState<TrainingInfo | null>(null);
   const [commands, setCommands] = useState<GameCommand[]>([]);
 
@@ -36,7 +37,7 @@ export function BuildingPanel() {
     loadTrainingInfo();
   }, []);
 
-  const trainingCost = (Object.keys(recruits) as (keyof Army)[]).reduce<Record<string, number>>((total, unit) => {
+  const trainingCost = (Object.keys(recruits) as (keyof ArmyUnits)[]).reduce<Record<string, number>>((total, unit) => {
     for (const [resource, amount] of Object.entries(trainingInfo?.unitCosts[unit] ?? {})) total[resource] = (total[resource] ?? 0) + amount * recruits[unit];
     return total;
   }, {});
@@ -101,7 +102,8 @@ export function BuildingPanel() {
       <section className="training-panel">
         <div>
           <h2>Barracks training</h2>
-          <p>Current army: {army ? `${army.infantry} infantry · ${army.cavalry} cavalry · ${army.siege} siege` : "loading…"}</p>
+          <p>Current army: {army ? `${army.infantry} infantry · ${army.cavalry} cavalry · ${army.siege} siege · morale ${army.morale ?? 100}%` : "loading…"}</p>
+          {army?.upkeepPerHour && <small>Hourly upkeep: {army.upkeepPerHour.food.toFixed(1)} food · {army.upkeepPerHour.gold.toFixed(1)} gold, including stationed garrisons.</small>}
           <small>Level {trainingInfo?.barracksLevel ?? "—"} barracks · foundry bonus {trainingInfo?.foundryLevel ? `-${trainingInfo.foundryLevel * 10}%` : "—"} · max {trainingInfo?.perOrderLimit ?? "—"} units per order.</small>
         </div>
         <div className="unit-grid">

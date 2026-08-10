@@ -11,6 +11,7 @@ model User {
   id        String   @id @default(cuid())
   email     String?  @unique
   passwordHash String?
+  emailVerifiedAt DateTime?
   nickname  String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -19,11 +20,16 @@ model User {
   buildings                 UserBuilding[]
   researches                UserResearch[]
   workers                   MineWorker[]
+  mineRecruitOffers         MineRecruitOffer[]
   regionOwnerships          RegionOwnership[]
   commands                  GameCommand[]
   battleReportsAsAttacker   BattleReport[] @relation("BattleAttacker")
   battleReportsAsDefender   BattleReport[] @relation("BattleDefender")
   sessions                  Session[]
+  passwordResetTokens       PasswordResetToken[]
+  emailVerificationTokens   EmailVerificationToken[]
+  auditEvents               AuthAuditEvent[]
+  campaignRewards           CampaignReward[]
   army                      UserArmy?
   marketOrders              MarketOrder[] @relation("MarketSeller")
   marketPurchases           MarketTrade[] @relation("MarketBuyer")
@@ -38,19 +44,75 @@ model UserArmy {
   infantry  Int      @default(0)
   cavalry   Int      @default(0)
   siege     Int      @default(0)
+  morale    Int      @default(100)
+  lastUpkeepAt DateTime @default(now())
+  upkeepCarry Json    @default("{}")
   updatedAt DateTime @updatedAt
 }
 
 model Session {
   id        String   @id @default(cuid())
   tokenHash String   @unique
+  csrfTokenHash String
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   createdAt DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  userAgent String?
+  ipAddress String?
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model AuthAuditEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  type      String
+  ipAddress String?
+  userAgent String?
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+}
+
+model CampaignReward {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stage     String
+  claimedAt DateTime @default(now())
+
+  @@unique([userId, stage])
+  @@index([userId, claimedAt])
 }
 
 model UserResource {
@@ -102,9 +164,28 @@ model MineWorker {
   grade            String   @default("COMMON")
   miningPower      Int      @default(1)
   assignedResource String   @default("iron")
+  trait            String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model MineRecruitOffer {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  grade            String
+  trait            String
+  miningPower      Int
+  assignedResource String
+  goldCost         Int
+  foodCost         Int
+  crystalCost      Int      @default(0)
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+
+  @@index([userId, expiresAt])
 }
 
 model Region {

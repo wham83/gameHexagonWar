@@ -80,9 +80,9 @@ async function main() {
   }
 
   for (const [index, worker] of [
-    { name: "Mina", assignedResource: "iron", miningPower: 2 },
-    { name: "Brann", assignedResource: "stone", miningPower: 1 },
-    { name: "Lyra", assignedResource: "crystal", miningPower: 1 },
+    { name: "Mina", assignedResource: "iron", miningPower: 2, trait: "iron_specialist" },
+    { name: "Brann", assignedResource: "stone", miningPower: 1, trait: "stone_mason" },
+    { name: "Lyra", assignedResource: "crystal", miningPower: 1, trait: "crystal_scout" },
   ].entries()) {
     await prisma.mineWorker.upsert({
       where: { id: `worker-${index + 1}` },

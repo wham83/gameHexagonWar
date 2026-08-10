@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PhaserGame } from "../../game/PhaserGame";
 import { apiGet, apiPost } from "../../lib/apiClient";
 import { formatNumber } from "../../lib/format";
@@ -27,6 +27,7 @@ export function MineScreen() {
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [commands, setCommands] = useState<GameCommand[]>([]);
   const [busyWorkerId, setBusyWorkerId] = useState<string | null>(null);
+  const sceneRef = useRef(new MineScene(fallbackMineState));
 
   const load = () => Promise.all([apiGet<MineState>("/api/mine/state"), apiGet<GameCommand[]>("/api/commands")])
     .then(([nextState, nextCommands]) => {
@@ -39,6 +40,10 @@ export function MineScreen() {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    sceneRef.current.updateState(state ?? fallbackMineState);
+  }, [state]);
 
   async function assign(workerId: string) {
     const resource = assignments[workerId];
@@ -70,12 +75,26 @@ export function MineScreen() {
     }
   }
 
-  const sceneKey = `mine-${(state?.workers ?? []).map((worker) => `${worker.id}-${worker.assignedResource}-${worker.level}`).join("_")}`;
+  async function hire(offerId: string, name: string) {
+    setBusyWorkerId(offerId);
+    try {
+      await apiPost(`/api/mine/recruitment/${offerId}/hire`);
+      await load();
+      window.dispatchEvent(new Event("game:resources-changed"));
+      notifyGame(`${name} joined the mine crew.`, "success");
+    } catch (err) {
+      notifyGame(err instanceof Error ? err.message : "Worker could not be hired", "error");
+    } finally {
+      setBusyWorkerId(null);
+    }
+  }
+
+  const sceneKey = "mine";
 
   return (
     <div className="screen-grid">
       <section className="canvas-panel">
-        <PhaserGame scene={new MineScene(state ?? undefined)} sceneKey={sceneKey} />
+        <PhaserGame scene={sceneRef.current} sceneKey={sceneKey} />
       </section>
       <aside className="side-panel">
         <div className="detail-hero">
@@ -93,7 +112,8 @@ export function MineScreen() {
           {(state?.workers ?? []).map((worker) => {
             const training = commands.find((command) => command.type === "UPGRADE_WORKER" && command.payloadJson.workerId === worker.id);
             return <article className="worker-card" key={worker.id}>
-              <div className="worker-card-header"><div><strong>{worker.name} · Lv. {worker.level}</strong><small>{worker.grade} · power {worker.miningPower}</small></div><em>{worker.assignedResource}</em></div>
+              <div className="worker-card-header"><div><strong>{worker.name} · Lv. {worker.level}</strong><small>{worker.grade} · power {worker.miningPower}{worker.traitDetails ? ` · ${worker.traitDetails.label}` : ""}</small></div><em>{worker.assignedResource}</em></div>
+              {worker.traitDetails && <small className="worker-trait">{worker.traitDetails.description}</small>}
               {training ? <CommandProgress command={training} label={`Training ${worker.name} · level ${training.payloadJson.nextLevel ?? worker.level + 1}`} onComplete={load} /> : <>
                 <label>Assignment<select value={assignments[worker.id] ?? worker.assignedResource} onChange={(event) => setAssignments((current) => ({ ...current, [worker.id]: event.target.value }))}>{workerResources.map((resource) => <option key={resource}>{resource}</option>)}</select></label>
                 <div className="worker-actions"><button className="secondary" disabled={busyWorkerId === worker.id || (assignments[worker.id] ?? worker.assignedResource) === worker.assignedResource} onClick={() => assign(worker.id)}>Reassign</button><button disabled={busyWorkerId === worker.id} onClick={() => upgrade(worker.id)}>Train · {worker.upgradeDurationSec ?? 30}s</button></div>
@@ -101,6 +121,16 @@ export function MineScreen() {
               </>}
             </article>;
           })}
+        </div>
+        <h2>Recruitment · {state?.recruitment?.workers ?? state?.workers.length ?? 0} / {state?.recruitment?.slots ?? 3}</h2>
+        <div className="recruitment-list">
+          {(state?.recruitment?.offers ?? []).map((offer) => <article className="worker-card recruit-card" key={offer.id}>
+            <div className="worker-card-header"><div><strong>{offer.name}</strong><small>{offer.grade} · power {offer.miningPower} · {offer.traitDetails?.label ?? "Untested"}</small></div><em>{offer.assignedResource}</em></div>
+            <small className="worker-trait">{offer.traitDetails?.description}</small>
+            <div className="worker-actions"><small className="worker-cost">{offer.goldCost} gold · {offer.foodCost} food{offer.crystalCost ? ` · ${offer.crystalCost} crystal` : ""}</small><button disabled={busyWorkerId === offer.id || !(state?.recruitment?.availableSlots ?? 0)} onClick={() => hire(offer.id, offer.name)}>Hire</button></div>
+          </article>)}
+          {(state?.recruitment?.offers?.length ?? 0) === 0 && <p className="panel-note">New candidates arrive with the next recruitment rotation.</p>}
+          {(state?.recruitment?.availableSlots ?? 0) === 0 && <p className="panel-note">Crew slots are full. Upgrade the mine to recruit another worker.</p>}
         </div>
         <h2>Production forecast</h2>
         <div className="stat-list">

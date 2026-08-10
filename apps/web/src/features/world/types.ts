@@ -9,6 +9,7 @@ export type Region = {
   defensePower: number;
   tradeModifier: number;
   isMine?: boolean;
+  isSupplied?: boolean;
   ownership?: {
     userId: string;
     defenseLevel: number;
